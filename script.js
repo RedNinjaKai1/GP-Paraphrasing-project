@@ -1,6 +1,6 @@
 // Firebase Configuration
 const firebaseConfig = {
-    apiKey: "YOUR_FIREBASE_API_KEY",
+    apiKey: CONFIG.FIREBASE_API_KEY,
     authDomain: "gp-paraphrasing.firebaseapp.com",
     projectId: "gp-paraphrasing",
     storageBucket: "gp-paraphrasing.firebasestorage.app",
@@ -14,7 +14,7 @@ firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
 // Groq API Configuration
-const GROQ_API_KEY = "YOUR_GROQ_API_KEY";
+const GROQ_API_KEY = CONFIG.GROQ_API_KEY;
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 // State
