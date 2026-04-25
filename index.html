@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>T28 Paraphrasing Practice</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="index.css">
+</head>
+<body>
+    <div class="app-background">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+    </div>
+    
+    <div class="glass-container">
+        <!-- Home View -->
+        <div id="home-view" class="view active-view">
+            <h1 class="main-title">Paraphrase <span class="highlight-title">Challenge</span></h1>
+            <p class="subtitle">Paraphrase the highlighted keywords in each sentence. The faster you answer, the more bonus points you earn!</p>
+            <div class="button-group">
+                <button id="btn-start" class="btn primary-btn">Start Challenge</button>
+                <button id="btn-view-table" class="btn secondary-btn">View Database Table</button>
+            </div>
+        </div>
+
+        <!-- Game View -->
+        <div id="game-view" class="view">
+            <div class="top-bar">
+                <button id="btn-back-home" class="icon-btn">⬅</button>
+                <div class="timer">Time: <span id="time-left">30</span>s</div>
+                <div class="score">Score: <span id="score">0</span></div>
+            </div>
+            
+            <div class="sentence-container">
+                <h2 class="prompt-text">Paraphrase the highlighted word(s):</h2>
+                <div id="sentence-display" class="sentence-display">
+                    <!-- Sentence injected via JS -->
+                </div>
+            </div>
+
+            <div class="input-container">
+                <input type="text" id="paraphrase-input" placeholder="Type your paraphrase here..." autocomplete="off">
+                <button id="btn-submit" class="btn primary-btn">Submit</button>
+            </div>
+            
+            <div id="feedback-message" class="feedback-message"></div>
+        </div>
+
+        <!-- Database Table View -->
+        <div id="table-view" class="view">
+            <div class="top-bar">
+                <button id="btn-back-home-2" class="icon-btn">⬅</button>
+                <h2 class="view-title">Paraphrasing History</h2>
+            </div>
+            <div class="table-container">
+                <table id="history-table">
+                    <thead>
+                        <tr>
+                            <th>Original Phrase</th>
+                            <th>User Phrase</th>
+                            <th>Status</th>
+                            <th>Timestamp</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-table-body">
+                        <!-- History injected via JS -->
+                    </tbody>
+                </table>
+                <div class="button-group" style="margin-top: 1rem;">
+                    <button id="btn-clear-history" class="btn danger-btn">Clear History</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
