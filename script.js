@@ -1,30 +1,21 @@
-const data = [
-    {
-        sentence: "He was very happy with the results of the final exam.",
-        highlight: "very happy",
-        answers: ["elated", "thrilled", "overjoyed", "delighted", "ecstatic"]
-    },
-    {
-        sentence: "The project was completely finished ahead of schedule.",
-        highlight: "completely finished",
-        answers: ["completed", "done", "concluded", "accomplished"]
-    },
-    {
-        sentence: "She is a really good singer.",
-        highlight: "really good",
-        answers: ["excellent", "talented", "outstanding", "exceptional", "superb"]
-    },
-    {
-        sentence: "The weather was extremely bad during our vacation.",
-        highlight: "extremely bad",
-        answers: ["terrible", "awful", "dreadful", "horrible", "atrocious"]
-    },
-    {
-        sentence: "They decided to cut down the expenses for the next quarter.",
-        highlight: "cut down",
-        answers: ["reduce", "decrease", "curtail", "lower"]
-    }
-];
+// Firebase Configuration
+const firebaseConfig = {
+    apiKey: "YOUR_FIREBASE_API_KEY",
+    authDomain: "gp-paraphrasing.firebaseapp.com",
+    projectId: "gp-paraphrasing",
+    storageBucket: "gp-paraphrasing.firebasestorage.app",
+    messagingSenderId: "949723604575",
+    appId: "1:949723604575:web:d8822941822c8e21a35dea",
+    measurementId: "G-3LZ9XY5Z6R"
+};
+
+// Initialize Firebase
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+// Groq API Configuration
+const GROQ_API_KEY = "YOUR_GROQ_API_KEY";
+const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 // State
 let currentQuestionIndex = 0;
@@ -67,8 +58,9 @@ btnBackHome.addEventListener('click', () => switchView('home-view'));
 btnBackHome2.addEventListener('click', () => switchView('home-view'));
 
 btnClearHistory.addEventListener('click', () => {
-    localStorage.removeItem('paraphraseHistory');
-    renderTable();
+    if (confirm('Are you sure you want to clear ALL submissions from the shared database?')) {
+        clearAllSubmissions();
+    }
 });
 
 // Game Logic
@@ -79,21 +71,80 @@ function startGame() {
     nextQuestion();
 }
 
-function nextQuestion() {
-    // Pick random question
-    const randomIndex = Math.floor(Math.random() * data.length);
-    currentQuestion = data[randomIndex];
-    
-    // Render sentence with highlight
-    const parts = currentQuestion.sentence.split(currentQuestion.highlight);
-    sentenceDisplay.innerHTML = `${parts[0]}<span class="highlight-word">${currentQuestion.highlight}</span>${parts[1]}`;
-    
-    paraphraseInput.value = '';
-    feedbackMessage.textContent = '';
-    feedbackMessage.className = 'feedback-message';
-    paraphraseInput.focus();
-    
-    startTimer();
+async function generateSentenceWithLLM() {
+    try {
+        const response = await fetch(GROQ_API_URL, {
+            method: "POST",
+            headers: {
+                "Authorization": `Bearer ${GROQ_API_KEY}`,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                model: "llama-3.1-8b-instant",
+                messages: [
+                    {
+                        role: "system",
+                        content: "Generate a single English sentence suitable for advanced paraphrasing practice. The sentence should contain a complex phrase or specific keywords that can be paraphrased (e.g. idiomatic expressions, formal vocabulary, or strong descriptive adjectives). Do NOT highlight simple, generic, or basic phrases like 'a lot of' or 'very good'. The highlighted phrase should be 2-3 words long and central to the sentence's meaning. Provide one good example of a correct paraphrase. Respond in this exact format: SENTENCE: [sentence here] | HIGHLIGHT: [phrase to paraphrase here] | SUGGESTED: [suggested paraphrase here]"
+                    },
+                    {
+                        role: "user",
+                        content: "Generate a paraphrasing exercise sentence."
+                    }
+                ],
+                temperature: 0.7,
+                max_tokens: 150
+            })
+        });
+
+        if (!response.ok) {
+            throw new Error(`API returned status ${response.status}`);
+        }
+
+        const data = await response.json();
+        const llmReply = data.choices[0].message.content.trim();
+        
+        // Parse the response
+        const sentenceMatch = llmReply.match(/SENTENCE:\s*(.+?)\s*\|/);
+        const highlightMatch = llmReply.match(/HIGHLIGHT:\s*(.+?)\s*(?:\||$)/);
+        const suggestedMatch = llmReply.match(/SUGGESTED:\s*(.+?)$/);
+        
+        if (sentenceMatch && highlightMatch && suggestedMatch) {
+            return {
+                sentence: sentenceMatch[1].trim(),
+                highlight: highlightMatch[1].trim(),
+                suggested: suggestedMatch[1].trim()
+            };
+        }
+        
+        throw new Error("Invalid LLM response format");
+    } catch (err) {
+        console.error("LLM generation error:", err);
+        throw err;
+    }
+}
+
+async function nextQuestion() {
+    try {
+        feedbackMessage.textContent = "Generating question...";
+        feedbackMessage.className = 'feedback-message';
+        
+        currentQuestion = await generateSentenceWithLLM();
+        
+        // Render sentence with highlight
+        const parts = currentQuestion.sentence.split(currentQuestion.highlight);
+        sentenceDisplay.innerHTML = `${parts[0]}<span class="highlight-word">${currentQuestion.highlight}</span>${parts[1]}`;
+        
+        paraphraseInput.value = '';
+        feedbackMessage.textContent = '';
+        feedbackMessage.className = 'feedback-message';
+        paraphraseInput.focus();
+        
+        startTimer();
+    } catch (err) {
+        feedbackMessage.textContent = "Error generating question. Try again!";
+        feedbackMessage.className = 'feedback-message feedback-wrong';
+        setTimeout(() => nextQuestion(), 2000);
+    }
 }
 
 function startTimer() {
@@ -112,17 +163,17 @@ function startTimer() {
     }, 1000);
 }
 
-function handleTimeUp() {
+async function handleTimeUp() {
     feedbackMessage.textContent = "Time's up!";
     feedbackMessage.className = 'feedback-message feedback-wrong';
-    saveToHistory(currentQuestion.highlight, "", false);
+    await saveToFirestore(currentQuestion.highlight, "", false, currentQuestion.suggested);
     
     setTimeout(() => {
         nextQuestion();
     }, 2000);
 }
 
-function checkAnswer() {
+async function checkAnswer() {
     if (!currentQuestion || timeLeft <= 0) return;
     
     const userInput = paraphraseInput.value.trim().toLowerCase();
@@ -130,20 +181,68 @@ function checkAnswer() {
     
     clearInterval(timerInterval);
     
-    const isCorrect = currentQuestion.answers.includes(userInput);
+    paraphraseInput.disabled = true;
+    btnSubmit.disabled = true;
+    feedbackMessage.textContent = "AI is evaluating your answer...";
+    feedbackMessage.className = 'feedback-message';
+    
+    let isCorrect = false;
+    let evalMsg = "";
+    
+    try {
+        const response = await fetch(GROQ_API_URL, {
+            method: "POST",
+            headers: {
+                "Authorization": `Bearer ${GROQ_API_KEY}`,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                model: "llama-3.1-8b-instant",
+                messages: [
+                    {
+                        role: "system",
+                        content: "You are an English evaluator. The user is paraphrasing a specific highlighted phrase within a sentence. Evaluate if the user's paraphrase is valid, accurate in meaning, and grammatically fits in the context of the sentence. Reply with EXACTLY 'YES' if it is correct, or 'NO' if it is incorrect. Do not include any other text."
+                    },
+                    {
+                        role: "user",
+                        content: `Sentence: "${currentQuestion.sentence}"\nHighlighted phrase to paraphrase: "${currentQuestion.highlight}"\nUser's paraphrase: "${userInput}"`
+                    }
+                ],
+                temperature: 0,
+                max_tokens: 10
+            })
+        });
+
+        if (!response.ok) {
+            throw new Error(`API returned status ${response.status}`);
+        }
+
+        const data = await response.json();
+        const llmReply = data.choices[0].message.content.trim().toUpperCase();
+        
+        isCorrect = llmReply.startsWith("YES");
+        evalMsg = isCorrect ? "Correct!" : "Incorrect paraphrase.";
+        
+    } catch (err) {
+        console.error("Groq API error:", err);
+        evalMsg = "Error evaluating. Try again.";
+    }
+    
+    paraphraseInput.disabled = false;
+    btnSubmit.disabled = false;
     
     if (isCorrect) {
         // Bonus points based on time
         const points = 10 + timeLeft;
         score += points;
         scoreDisplay.textContent = score;
-        feedbackMessage.textContent = `Correct! +${points} points`;
+        feedbackMessage.textContent = `${evalMsg} +${points} points`;
         feedbackMessage.className = 'feedback-message feedback-correct';
-        saveToHistory(currentQuestion.highlight, userInput, true);
+        await saveToFirestore(currentQuestion.highlight, userInput, true, currentQuestion.suggested);
     } else {
-        feedbackMessage.textContent = `Incorrect. Accepted: ${currentQuestion.answers.join(', ')}`;
+        feedbackMessage.textContent = evalMsg;
         feedbackMessage.className = 'feedback-message feedback-wrong';
-        saveToHistory(currentQuestion.highlight, userInput, false);
+        await saveToFirestore(currentQuestion.highlight, userInput, false, currentQuestion.suggested);
     }
     
     setTimeout(() => {
@@ -158,36 +257,65 @@ paraphraseInput.addEventListener('keypress', (e) => {
     }
 });
 
-// Database / History
-function saveToHistory(original, userPhrase, isCorrect) {
-    const history = JSON.parse(localStorage.getItem('paraphraseHistory')) || [];
-    history.unshift({
-        original,
-        userPhrase: userPhrase || '[No Answer]',
-        status: isCorrect ? 'Correct' : 'Incorrect',
-        timestamp: new Date().toLocaleString()
-    });
-    
-    // Keep last 50
-    if (history.length > 50) history.pop();
-    
-    localStorage.setItem('paraphraseHistory', JSON.stringify(history));
+// Firestore Functions
+async function saveToFirestore(original, userPhrase, isCorrect, suggested) {
+    try {
+        await db.collection('submissions').add({
+            original: original,
+            userPhrase: userPhrase || '[No Answer]',
+            status: isCorrect ? 'Correct' : 'Incorrect',
+            suggested: suggested || '',
+            timestamp: new Date(),
+            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+    } catch (err) {
+        console.error("Error saving to Firestore:", err);
+    }
+}
+
+async function clearAllSubmissions() {
+    try {
+        const snapshot = await db.collection('submissions').get();
+        const batch = db.batch();
+        
+        snapshot.forEach(doc => {
+            batch.delete(doc.ref);
+        });
+        
+        await batch.commit();
+        renderTable();
+    } catch (err) {
+        console.error("Error clearing submissions:", err);
+    }
 }
 
 function renderTable() {
-    const history = JSON.parse(localStorage.getItem('paraphraseHistory')) || [];
-    
-    if (history.length === 0) {
-        historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align:center;">No history yet. Play the challenge!</td></tr>`;
-        return;
+    try {
+        db.collection('submissions')
+            .orderBy('createdAt', 'desc')
+            .limit(50)
+            .onSnapshot(snapshot => {
+                if (snapshot.empty) {
+                    historyTableBody.innerHTML = `<tr><td colspan="5" style="text-align:center;">No submissions yet. Play the challenge!</td></tr>`;
+                    return;
+                }
+                
+                historyTableBody.innerHTML = snapshot.docs.map(doc => {
+                    const data = doc.data();
+                    const timestamp = data.createdAt ? data.createdAt.toDate().toLocaleString() : 'N/A';
+                    return `
+                        <tr>
+                            <td>${data.original}</td>
+                            <td>${data.userPhrase}</td>
+                            <td class="${data.status === 'Correct' ? 'status-correct' : 'status-incorrect'}">${data.status}</td>
+                            <td><span style="color: #10b981; font-weight: 600;">${data.suggested || '-'}</span></td>
+                            <td style="color: rgba(255,255,255,0.5); font-size: 0.85rem;">${timestamp}</td>
+                        </tr>
+                    `;
+                }).join('');
+            });
+    } catch (err) {
+        console.error("Error rendering table:", err);
+        historyTableBody.innerHTML = `<tr><td colspan="4" style="text-align:center; color: #ef4444;">Error loading submissions</td></tr>`;
     }
-    
-    historyTableBody.innerHTML = history.map(item => `
-        <tr>
-            <td>${item.original}</td>
-            <td>${item.userPhrase}</td>
-            <td class="${item.status === 'Correct' ? 'status-correct' : 'status-incorrect'}">${item.status}</td>
-            <td style="color: rgba(255,255,255,0.5); font-size: 0.85rem;">${item.timestamp}</td>
-        </tr>
-    `).join('');
 }
